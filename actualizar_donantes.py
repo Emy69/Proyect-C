@@ -209,11 +209,15 @@ def actualizar(ruta_json: str = RUTA_JSON) -> dict:
     datos = escribir_json(
         fusionar(leer_json(ruta_json), nombres_ordenados(filas)), ruta_json)
     print(f"{datos['total']} nombres en {ruta_json}")
-    # Expuesto para que el workflow lo reescriba como secreto.
-    salida_gh = os.environ.get("GITHUB_OUTPUT")
-    if salida_gh and nuevo_refresh:
-        with open(salida_gh, "a", encoding="utf-8") as f:
-            f.write(f"refresh_token={nuevo_refresh}\n")
+    # El refresh token es de un solo uso: el workflow guarda el nuevo como
+    # secreto. Va por archivo y enmascarado, nunca como salida del paso: el
+    # repo es público y las salidas se ven en claro en el log.
+    ruta_refresh = os.environ.get("RUTA_REFRESH_TOKEN")
+    if ruta_refresh and nuevo_refresh:
+        if os.environ.get("GITHUB_ACTIONS"):
+            print(f"::add-mask::{nuevo_refresh}", flush=True)
+        with open(ruta_refresh, "w", encoding="utf-8") as f:
+            f.write(nuevo_refresh)
     return datos
 
 

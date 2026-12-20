@@ -26,24 +26,37 @@ jobs:
 
       - run: pip install requests
 
+      # El refresh token de Patreon es de un solo uso: cada canje devuelve otro
+      # y el anterior deja de valer. Sin GH_PAT el nuevo no se puede guardar y
+      # la siguiente ejecución daría 401, así que se para ANTES de gastarlo.
+      - name: Comprobar GH_PAT
+        if: env.GH_PAT == ''
+        run: |
+          echo "::error::Falta el secreto GH_PAT (token fine-grained de Proyect-C con Secrets: Read and write). Sin él se gastaría el refresh token de Patreon sin guardar el nuevo."
+          exit 1
+
       - name: Pedir la lista a Patreon
-        id: patreon
         env:
           PATREON_CLIENT_ID: ${{ secrets.PATREON_CLIENT_ID }}
           PATREON_CLIENT_SECRET: ${{ secrets.PATREON_CLIENT_SECRET }}
           PATREON_REFRESH_TOKEN: ${{ secrets.PATREON_REFRESH_TOKEN }}
           PATREON_CAMPAIGN_ID: ${{ secrets.PATREON_CAMPAIGN_ID }}
+          RUTA_REFRESH_TOKEN: ${{ runner.temp }}/refresh_token
         run: python actualizar_donantes.py actualizar donadores.json
 
-      # Rotación del refresh token. Opcional: requiere GH_PAT con permiso de
-      # secretos. Sin él se omite y se reutiliza el secreto actual.
+      # Va por archivo y enmascarado: el repo es público y el token no puede
+      # aparecer en el log. Si falla (p. ej. GH_PAT caducado), el trabajo falla.
       - name: Guardar el nuevo refresh token
-        if: steps.patreon.outputs.refresh_token != '' && env.GH_PAT != ''
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
+          RUTA_REFRESH_TOKEN: ${{ runner.temp }}/refresh_token
         run: |
-          printf '%s' "${{ steps.patreon.outputs.refresh_token }}" \
-            | gh secret set PATREON_REFRESH_TOKEN --repo "$GITHUB_REPOSITORY"
+          if [ ! -s "$RUTA_REFRESH_TOKEN" ]; then
+            echo "::error::Patreon no devolvió un refresh token nuevo."
+            exit 1
+          fi
+          gh secret set PATREON_REFRESH_TOKEN --repo "$GITHUB_REPOSITORY" < "$RUTA_REFRESH_TOKEN"
+          rm -f "$RUTA_REFRESH_TOKEN"
 
       - name: Commitear si cambió algo
         run: |
